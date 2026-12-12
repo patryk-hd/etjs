@@ -6,6 +6,25 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-11: On GitHub, with a website
+
+- Repo: **https://github.com/patryk-hd/etjs** (public, user's choice of
+  account and visibility).
+- Engine changes are committed on branch `etjs/wasm` of the fork
+  **patryk-hd/etlegacy** (one commit on top of v2.86.2). The submodule
+  follows that branch (`.gitmodules`).
+- Website: **https://patryk-hd.github.io/etjs/**, the home page as a
+  static copy:
+  - `scripts/pages-site.mjs` makes paths relative (Pages serves under
+    `/etjs/`) and points "Deploy" to the README quick start.
+  - Playing needs an etjs server with game data, which Pages can't provide.
+  - `<html data-static>` makes `home.js` show a note instead of the live
+    server list.
+  - `.github/workflows/pages.yml` publishes it on pushes to `main`.
+- Kept local only: `docs/outreach/` (unsent email draft, fan-art notes), via
+  `.git/info/exclude`.
+- Not published: game data (`*.pk3` is ignored), build output, `.cache/`.
+
 ## 2026-12-11: One browser build, several ET:Legacy versions
 
 **Why:** at survey time, 2.83.x servers held **48** of the 114 ET:Legacy
