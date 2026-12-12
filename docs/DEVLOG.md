@@ -6,6 +6,42 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-12: Faster server list
+
+The gateway already polled servers in the background and answered
+`/api/servers` from memory (~1 ms when warm). The slow cases were:
+- **Fresh start:** the list stayed empty for ~3.6 s (master query fixed at
+  2.5 s, then 3 s of replies). The home page then said "Waiting for the
+  master server…" and retried only after **30 s**; the play page never
+  retried.
+- **Page load:** the list request only started once all the page's scripts
+  had loaded, and the reply was 67 KB uncompressed.
+
+Changes:
+- **Preload:** both page heads have
+  `<link rel="preload" href="/api/servers" as="fetch" crossorigin>`.
+  `fetchServers()` picks it up: one request per page, started while scripts
+  load. On the play page the list arrives before `play.js` does.
+  - It uses `cache: 'no-cache'` (was `no-store`), so an unchanged list
+    revalidates by ETag (304).
+- **Compression:** the list is compressed once per update (brotli q6 /
+  gzip): 67 KB → 11 KB.
+- **Fresh start:**
+  - The master query ends 100 ms after every master has sent its last
+    packet, instead of always waiting 2.5 s (~0.3 s from master.etlegacy.com).
+  - The first poll publishes what answered within 1 s.
+  - `/api/servers` holds requests (max 5 s) until the first list exists.
+  - Result: the first page view after a start gets ~322 servers in 1.4 s
+    (was: an empty list).
+- **Pages:** retry every 2 s while the list is empty or HQ is unreachable
+  (up to 15 times on home, 10 on play), then every 30 s.
+- **End-of-list marker:** master.etlegacy.com ends its list with `\EOT\0`
+  (one zero byte, not three). The parser
+  (`parseServerListPacket`) now also refuses to treat a server at
+  69.79.84.x (whose bytes spell `\EOT`) as the end: the old parser dropped
+  such a server and everything after it. Tests: 19 pass.
+- The GitHub Pages copy drops the preload (`scripts/pages-site.mjs`).
+
 ## 2026-12-11: On GitHub, with a website
 
 - Repo: **https://github.com/patryk-hd/etjs** (public, user's choice of
