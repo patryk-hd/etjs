@@ -1,0 +1,793 @@
+# etjs development log
+
+What we tried, what we measured and what we decided, newest first. Add an
+entry whenever something is learned the hard way, so nobody has to learn it
+twice. Measurements include the machine and browser they were taken on.
+
+---
+
+## 2026-12-11: One browser build, several ET:Legacy versions
+
+**Why:** at survey time, 2.83.x servers held **48** of the 114 ET:Legacy
+players, against 36 on 2.86.2. A server makes clients run the game code
+(cgame) of its own `legacy_vX.pk3`. We can't run its native code, so we ship
+our own WebAssembly build of each version.
+
+**Design:**
+- One engine (2.86.2), plus a cgame per extra version in
+  `engine/legacy/legacy_<tag>/cgame.mp.wasm32.so` (~1 MB, ~370 KB brotli).
+- Only cgame must match the server. The UI loads before connecting and is
+  reloaded only on disconnect (`cl_main.c`), the same as desktop ET:Legacy.
+- `FS_BrowserModuleDir` (files.c) maps a pure pak like `legacy_v2.83.2` to
+  that folder.
+  - Only plain names `[A-Za-z0-9_.-]` without `..` are accepted, since the
+    pak name comes from the server.
+  - Downloaded paks sit in `legacy/dlcache`; their game name is
+    `legacy/dlcache`. This bit us: the first version only accepted `legacy`.
+- `Sys_LoadGameDll` loads from the version folder. `CL_CheckBrowserCompatible`
+  only rejects legacy paks we have no build for.
+- The page reads `engine/legacy/versions.json` and preloads the listed
+  modules. The gateway reads the same file, so the server list marks those
+  versions playable: 10 of 12 stock v2.83.2 servers appeared.
+
+**Building old versions** (`scripts/build-legacy-version.sh v2.83.2`):
+- Shallow-fetches the tag (user approved; 57 MB of source) into a git
+  worktree at `build/src/etlegacy-<tag>`.
+- Builds only `cgame` with the tag's own CMake, plus
+  `scripts/emscripten-legacy-mod.cmake` via `CMAKE_PROJECT_INCLUDE`.
+- Needed for 2.83.2:
+  - `scripts/emscripten-platform.h`, force-included: old `q_platform.h` has
+    no Emscripten block (OS/ARCH/ID_INLINE/PATH_SEP/DLL_EXT/endianness,
+    `CPUSTRING`).
+  - Bundled cJSON: `libs` is a git submodule and empty in the tag checkout,
+    so it's symlinked to our engine's `libs`; only cJSON is built.
+  - One declaration fix by sed in the build checkout:
+    `ui_local.h: void trap_FS_Write` → `int`. Otherwise wasm-ld warns of a
+    signature mismatch, and a call through it would trap. Same fix as in
+    our engine.
+
+**Tested:**
+- **SLAUGHTERHOUSE** (38.34.75.175:27960; 2.83.2 game code on a 2.84.0
+  engine): 14 MB map download over UDP, "Initializing legacy cgame
+  v2.83.2", in game as spectator on saberpeak, ~20 snapshots/s, live chat.
+  **Works.**
+- **Stock 2.83.2 engine server** (147.135.22.33:27932, Nighthawk): gamestate
+  arrives (10 packets, 10.5 KB), cgame loads (map screen shows "legacy
+  v2.83.2"). Then the client sends ~100 packets/s and the server sends
+  **nothing** until "Server connection timed out". The server lists us with
+  ping 999 (never entered the world).
+  - From the 2.83.2 server code: snapshots go only to `CS_ACTIVE` clients.
+    If our moves reached `SV_UserMove`, a missing `cp` would at least resend
+    the gamestate. So the packets are discarded earlier in
+    `SV_ExecuteClientMessage`, most likely the `serverId` check
+    (old-gamestate path, no resend while `messageAcknowledge` equals the
+    gamestate message).
+  - Not yet understood: desktop 2.86.2 clients play on 2.83.2 servers.
+  - This blocks the big "2.83" servers (TeamMuppet, HELLSBASKET: 2.83.2
+    engine, mod version "2.83"). Their pak name is still unknown, so they
+    stay marked incompatible.
+- **[ETGold] Official** (2.83.2 engine, modified pak): refused as expected,
+  but with an empty pak name and a cascade of errors. Fixed, see below.
+
+**Debugging the stall** (same day, second session):
+- Built the 2.83.2 dedicated server natively (arm64 macOS) from the fetched
+  tag: `build/native-v2.83.2`, server folder `.cache/host283`.
+  - The build copy's `ui_syscalls.c` also needed `trap_FS_Write` → `int`.
+  - Test-only patch in the build copy: `ETJS_TEST_NO_LAN=1` makes
+    `Sys_IsLANAddress` treat every IPv4 client as internet.
+- **The browser plays on it:** pack download over UDP, 2.83.2 cgame, in game
+  at 20 snapshots/s. It still worked with each of:
+  - Nighthawk's settings: `dedicated 2`, `sv_lanForceRate 0`,
+    `sv_maxRate 50000`, `g_gametype 6` (map voting);
+  - every client treated as internet (rate limits on);
+  - 40 ms added each way by a UDP delay proxy;
+  - `sv_auth 1` (the server sends `//auth-srv prompt` at connect).
+- Ruled out by reading code:
+  - Packet encoding: 2.83.2 server decode and 2.86.2 client encode are
+    identical.
+  - Rate control: clamped 1000–90000, so it can delay but never stop
+    snapshots.
+  - Login: the 2.83.2 checks only run once a player is in the world.
+- A second official internet server, **DaSancti** (37.205.9.214:27960,
+  2.83.2, no bots, unpure), stalls the same way. So it isn't Nighthawk's
+  bots or WolfAdmin.
+- **The official 2.83.2 server works too.** Downloaded
+  `etlegacy-v2.83.2-macOS.tar.gz` (user approved; 43.5 MB, etlegacy.com
+  file 703, SHA-256 c6f30e7e…2e1a, matches the release page) into
+  `.cache/etlegacy-v2.83.2`. Its `etlded`, `qagame_mac` and official pack,
+  with Nighthawk's settings: the browser downloads the 31 MB pack, loads the
+  2.83.2 game code and spectates at 20 snapshots/s.
+- **Conclusion:** the 2.83.2 engine and game code are compatible with our
+  client. The stall depends on something only on those internet hosts: their
+  Linux builds, settings we can't see, Lua scripts, or the network path.
+- Parked for now. Ideas for later:
+  - Run the Linux build in a container (`etlegacy/server` on Docker Hub
+    ships 2.83.2 images; needs a container runtime here).
+  - Ask a 2.83.2 server admin for a server log of one browser join.
+  - Compare our client's first packets with a desktop 2.86.2 client's on
+    the same server.
+
+**Bugs found and fixed on the way** (engine, `qcommon/files.c`):
+- **Unpure servers lost the pak name.** When the server is unpure
+  (`sv_pure 0`), ET:Legacy mounts the server's packs from `dlcache` through
+  `FS_AddPackToPath`. That gave every pack game name `etmain` and an empty
+  name, so our version lookup couldn't see `legacy_v2.83.2` and refused the
+  server ("legacy (.pk3)"). It now names packs like the pure path does
+  (`legacy/dlcache`, `legacy_v2.83.2`).
+- **Never refuse over ui code.** `FS_ReferenceBrowserModulePak` refused
+  servers whose pack holding ui code wasn't a version we ship. The browser
+  always keeps its own ui, as a desktop client does, so for ui it now only
+  marks the pack as used (for the pure check). Since the ui loads, a refusal
+  of the game code now shows a normal error box instead of
+  "VM_Call: NULL vm" errors.
+- Result: DaSancti now loads the 2.83.2 game code; then it stalls like
+  Nighthawk.
+- Gateway tests: 18 pass.
+
+## 2026-12-11: Internet relay for hosted games
+
+Friends anywhere can now join a game hosted on a home computer, with no
+router changes: `npm run host -- --relay https://<etjs site>`.
+
+**How it works** (`gateway/src/relay.mjs`, `scripts/relay-agent.mjs`):
+- The host's agent opens one outgoing WebSocket to `/host` on the relay.
+- The relay gives the game a **room**: a public UDP port (`ETJS_RELAY_PORTS`)
+  on the relay machine.
+- Desktop ET:Legacy 2.86.2 players `/connect relay-ip:port` over plain UDP.
+- Browser players connect through the gateway as usual. The gateway sees the
+  target is a room and hands them to it in-process: no UDP socket, no
+  loopback hop.
+- Each player gets a client id. Frames on the agent socket are
+  `[type u8][id u32][payload]` (0 = datagram, 1 = gone). The agent replays
+  each player from its own local UDP socket to the game server.
+- A room opens only after the relay sends `getinfo <challenge>` through the
+  agent and gets a matching `infoResponse`. So the relay can't become a
+  general UDP tunnel.
+- `--public` with a relay: the room sends the ET master heartbeats from its
+  own port, and `ETFlatline-1` on close. The home server sends none.
+- The agent reconnects with backoff and its room token. The relay keeps an
+  opened room's port 2 min for it, so the address in invites survives
+  short outages. When ports run out, the oldest reservation gives way.
+- Downloads: relayed games set `sv_wwwBaseURL <relay>/official`. The relay
+  serves `legacy_v*.pk3` from `ETJS_OFFICIAL_DIR` (the official release).
+  `/dl` now redirects any download pointing at its own host
+  (`/hosted/` or `/official/`) instead of proxying it.
+
+**Limits:**
+- An agent connection carrying an `Origin` header is refused (403): web
+  pages can't open rooms through visitors' browsers.
+- 2 rooms per address, 32 in total, 64 players per room.
+- Per player: 300 packets/s, and 10/s for out-of-band queries
+  (getstatus/rcon...). The server exempts 127.0.0.1 from its own flood
+  protection, since it counts as LAN.
+- 4 MB/s per room; the relay drops packets rather than queueing.
+
+**Checked in the engine:**
+- The server's "local client" special cases (no challenge, password-free
+  host) apply only to `NA_LOOPBACK`, never to UDP from 127.0.0.1, so relayed
+  players get no extra rights.
+- They do count as LAN: no minimum-ping check and rate forced to LAN. The
+  relay's own limits replace the server's flood protection.
+- `sv_ipMaxClients` defaults to 0; the host now sets 0 explicitly because all
+  relayed players share 127.0.0.1.
+- Side effects: IP bans and GeoIP flags don't work behind the relay.
+
+**Found while testing:**
+- Node 22's built-in WebSocket fires only `error` (no `close`, readyState
+  stays 0) when a connection is refused. The agent retried only on `close`,
+  so its first failed retry stopped reconnection. It now ends an attempt on
+  whichever event comes first.
+- Rooms that never opened were reserving their port, and a closed room
+  freed its UDP port only after 100 ms (EADDRINUSE on reuse). Now only
+  opened rooms reserve, and the port is freed immediately (after the
+  flatline is sent).
+
+**Tested locally** (relay = the dev server with
+`ETJS_RELAY_PORTS=27970-27979 ETJS_PUBLIC_HOST=127.0.0.1`):
+- Room 127.0.0.1:27970 opened after the probe.
+- UDP `getstatus` to the room got `statusResponse`, map oasis,
+  `g_needpass 1`, 3 ms.
+- The browser joined from the invite link: spectator on Oasis; the server
+  logged `ClientBegin`.
+- `/dl` → 302 to `/official/legacy/legacy_v2.86.2.pk3` → 200, 34,337,984 bytes.
+- Relay killed for 3 s: the host printed "reconnected to the relay
+  (127.0.0.1:27970)", and UDP queries worked again.
+- `gateway/test/relay.test.mjs`, 6 new tests: UDP path, browser path, the
+  gateway still refuses other local ports, query limit, no room without an
+  ET server, Origin and per-address caps. Total 18 pass; relay tests passed
+  3 runs in a row.
+
+**Not done:**
+- No public deployment yet, so there's no real relay URL; tested only on
+  this machine.
+- wss/TLS comes from the reverse proxy in front of the gateway, same as
+  for players.
+
+## 2026-12-11: Where ET players are, switching servers, trickjump
+
+**Snapshot** (master.etlegacy.com, Thursday ~13:00 CET, one moment only;
+evenings are busier): 332 servers, **311 humans** (bots excluded).
+
+| mod | servers | with people | humans | share |
+|---|---|---|---|---|
+| legacy (all versions) | 166 | 18 | 114 | 37% |
+| jaymod | 19 | 5 | 62 | 20% |
+| silent | 17 | 5 | 54 | 17% |
+| nitmod | 51 | 11 | 45 | 14% |
+| etps | 1 | 1 | 19 | 6% |
+| nq (No Quarter) | 19 | 5 | 10 | 3% |
+| etjump (trickjump) | 22 | 4 | 7 | 2% |
+
+- Legacy by version: **2.83: 6 servers, 58 humans**; v2.86.2: 68 servers,
+  38 humans; v2.83.2: 11 servers, 3 humans; others ~13.
+- Today the browser can join only stock v2.86.2, about **12% of players**.
+- A pure legacy server makes the client load the cgame/ui from *its* legacy
+  pak, which holds native code only. So each legacy version needs our own
+  wasm cgame/ui. They are GPL and built from the version tags.
+  **Adding 2.83 would more than double the players we can reach.**
+- jaymod, silent, nitmod (about half of all players) are closed source: no
+  browser build possible. A Jaymod 2.0.0 source release under Apache 2.0 is
+  mentioned on a non-GitHub mirror; unverified.
+- No Quarter: no public source found.
+
+**Trickjump: ETJump** (github.com/etjump/etjump):
+- C++17, CMake, bundled deps (json, fmt, sqlite, toml11...).
+- Active (pushed 2026-12-09); latest release 3.7.1.
+- License: most code under the original **ET SDK EULA**, the ETJump modules MIT.
+- A browser build means compiling its cgame + ui as wasm side modules, loaded
+  when `fs_game etjump`. Ask the ETJump team before distributing builds.
+- Hosting trickjump: `etjs host --mod etjump` would use ETJump's own server
+  module from their release.
+
+**Switching servers:**
+- The in-game server browser works. A master query through the gateway
+  returned 4 packets (~387 servers). It lists every mod, so joining a closed
+  mod fails with a clear message.
+- New **Servers** button (top right, shown while in a game) goes back to the
+  etjs list; leaving disconnects cleanly through `pagehide`. Tested: joined
+  85.235.65.19:27962, clicked Servers, got the list ("4 of 57").
+
+**Own community servers (q3js style), decision:**
+- Yes, later. They run as stock ET:Legacy servers listed on the normal ET
+  master, so desktop and browser players mix; no separate walled garden.
+- Our servers can add stricter settings (anti-wallhack on, demos, an
+  "official" badge).
+- Seed with 1-2 well-run European servers rather than many empty ones.
+- Not done: no measurement of server locations.
+
+## 2026-12-11: `etjs host`, one command to host a game
+
+**Server program.** Downloaded the official ET:Legacy 2.86.2 Mac archive
+(`etlegacy-v2.86.2-macOS.tar.gz`, 46.7 MB, from etlegacy.com, file 789).
+- SHA-256 `cabde9456d9bec7f…14a9cc` matches the download page.
+- Extracted to `.cache/etlegacy-v2.86.2/extracted/` (git-ignored).
+- `etlded` is universal (x86_64 + arm64).
+
+**`npm run host`** (`scripts/host.mjs`):
+- Builds `.cache/host/base` from symlinks: the official `etmain` configs and
+  `legacy/` folder plus `pak0-2.pk3` from the user's ET install.
+- Starts `etlded` (`etl_server.cfg`, `g_gametype 2`, `sv_pure 1`,
+  `sv_wwwDownload 1` pointing at our web server's `/hosted`) and the etjs web
+  server on `0.0.0.0`.
+- Waits for `getinfo` to answer, then prints:
+  - the invite link `http://<lan-ip>:<web>/play/?connect=<lan-ip>:<port>&password=<pw>`;
+  - `/connect` and `/password` lines for desktop players;
+  - an rcon password.
+- Private by default: random 8-character password, master heartbeats off.
+  `--open` drops the password; `--public` lists the server on the ET master.
+- Options: `--map`, `--name`, `--players`, `--port`, `--web-port`. All are
+  validated, since they go on the server command line. Logs go to `.cache/host/`.
+- Ctrl+C stops both programs; if either one exits, the other is stopped too.
+
+**Gateway changes:**
+- `ETJS_HOSTED_SERVERS` lets the relay reach exactly the hosted server, even
+  on a private LAN address. `ETJS_ALLOW_PRIVATE` stays 0, so no other
+  local addresses are reachable.
+- `ETJS_HOSTED_DIR` serves `/hosted/legacy/*.pk3`.
+- `/dl` redirects requests for `ETJS_HOSTED_URL` there instead of proxying.
+
+**Invite passwords:**
+- `?password=` in a link sets `password` before `+connect`.
+- Only `[A-Za-z0-9_-]{1,32}` is accepted (`isValidPassword` in `args.js`),
+  because it reaches the engine command line.
+- The in-game Invite button keeps the password when you joined through
+  that link.
+
+**Tested** in the built-in browser with
+`npm run host -- --web-port 8090 --map oasis`:
+- Opened the printed link from the LAN address.
+- The client was redirected to `/hosted/legacy/legacy_v2.86.2.pk3` (fast
+  download) and passed the pure check.
+- The password was accepted, then `ClientBegin`; the team selection screen
+  showed on Oasis.
+- Gateway tests: 12 pass.
+
+**Still to do:**
+- Internet friends: the reverse-tunnel relay. Until then, port-forward
+  TCP web port + UDP game port.
+- Windows/Linux: pick the right official archive.
+- Notes: the server log contains client passwords in userinfo (normal ET
+  behaviour; the log stays local).
+
+## 2026-12-11: Capture refused, and the hosting build order
+
+**"Click to resume" blocked the game in browsers that refuse capture.**
+- The app's built-in browser refuses pointer lock outright
+  (`SecurityError: root document not valid`), so the cover could never
+  clear. To the user the game looked as if it had not started.
+- Now `etjs:capture` carries the refusal error. `play.js` treats
+  "root document", "not allowed/supported", sandbox or `NotSupportedError`
+  (or 3 failures in a row) as "capture unavailable": the cover stays hidden
+  and the game runs with the normal mouse. The engine's relative deltas
+  still move the menu cursor.
+- A temporary refusal (Chrome's ~1 s cooldown after Esc) keeps the cover with
+  "Click again".
+- Verified in the built-in pane: the cover never shows, and the menu cursor
+  follows the mouse.
+
+**Hosting decision, final order.**
+1. `etjs host`: one command on the player's PC runs a 2.86.2 dedicated
+   server and prints an invite link. Friends on the same network can join
+   at once. Friends over the internet need the reverse tunnel through our
+   public relay (next step after deployment).
+2. Server kit (Docker, Linux): same server plus gateway plus automatic HTTPS,
+   for communities and VPS renters.
+3. In-browser hosting: research later.
+Joining existing servers keeps the central gateway.
+
+**Server program.**
+- The user's installed ET:Legacy (`/Applications/ETLegacy`) is **v2.84.0**
+  (`legacy_v2.84.0.pk3`), which doesn't match our 2.86.2 client.
+- Options: the official 2.86.2 release from etlegacy.com (Mac archive
+  46.7 MB, published 2026-10-11, the same build the public servers report),
+  or build from our source.
+- A source build's `legacy_v2.86.2.pk3` would hold only Mac cgame/ui, so
+  desktop players on other systems couldn't join. Official release
+  preferred; it is a download, so asked the user first.
+
+## 2026-12-11: Decision: how people host, join and share
+
+**What q3js does** (from its repo: `game/server/README.md`,
+`master/README.md`).
+- It does not join existing Quake 3 servers. Its client needs its own QVM
+  pak, so it only plays on q3js servers.
+- Each server is one container: ioq3ded plus the WebSocket gateway, with the
+  game on localhost. The gateway always sits next to the game server.
+- Servers send a heartbeat to the q3js master every 5 s; the master
+  builds the server list.
+- Anyone can run the container as an unofficial "community" server.
+  Project-run servers hold a shared secret that enables stats, bans and an
+  "official" badge.
+- HTTPS pages can't open `ws://`, so q3js points insecure servers at a
+  separate HTTP play page.
+- The repo says nothing about funding or hosting costs.
+
+**Our position is different.** ET:Legacy already has ~380 native servers in
+its master list, and we can join the stock ones. So joining existing servers
+stays the main path, and hosting is added beside it.
+
+**Decisions.**
+1. **Joining: keep a central gateway (ours), served over `wss` on our
+   domain.** It works with an HTTPS site, needs no help from server owners,
+   and covers every stock server. Start with one gateway in Europe, where
+   most servers are. Later, add regional gateways and pick the one nearest
+   to the server automatically.
+2. **Sharing: invite links** (done). Next: an optional password in the
+   link, and short links.
+3. **Hosting for communities and VPS renters: an "etjs server kit".**
+   - One Docker image: stock ET:Legacy 2.86.2 dedicated server built from
+     our source, plus our gateway, with automatic HTTPS (Caddy, needs a
+     domain name).
+   - It registers with the normal ET master, so desktop players see it too.
+   - It tells our list its `wss` address, so browser players connect
+     straight to it: the gateway next to the server. Ping then matches
+     desktop players.
+   - The kit's gateway enforces bans and per-IP limits itself until
+     ET:Legacy can accept a forwarded player IP from a local gateway.
+4. **Hosting from your own PC for a few friends: `etjs host`.**
+   - One command starts the dedicated server and a small agent that opens
+     an outbound WebSocket to our relay (a reverse tunnel).
+   - Friends' browsers join through the relay: no port forwarding, and it
+     works behind home routers and NAT.
+   - The command prints the invite link.
+   - Latency is friend to relay to host, fine when the relay is near both.
+5. **Hosting inside the browser tab with no install: later research.**
+   - Needs the server game code (qagame) compiled to WebAssembly, the
+     server running in a Worker (background tabs throttle main-thread
+     timers to ~1/s), and everyone tunnelled through the relay.
+   - No Omnibot. The host's tab must stay open.
+
+**Rough running costs** (estimates, to check on deployment).
+- A player uses about 10–30 KB/s each way. 100 concurrent players through
+  a gateway is about 3 MB/s, roughly 8 TB/month if it ran full time.
+- Small VPS plans with 20 TB of included traffic cost a few euros a month.
+- The bigger cost is game data: first-time downloads of pak0–2 and
+  server map packs. Use a CDN with free egress for the static game data;
+  GitHub Pages can host only the site, not the pk3s.
+
+## 2026-12-11: Modified servers, list filters, invite links, audio buffer
+
+**Black screen / empty error on some servers.**
+- Reproduced on 159.195.205.228:27960, which reports stock `legacy v2.86.2`.
+- The server needs `legacy/legacy_v2.86.2_goldstars_v1.x.pk3`: a fork of
+  the mod with its own native cgame/ui.
+- The pak isn't on its HTTP host (404). The UDP download is refused with an
+  empty message, so the player saw `ERROR:` with no text.
+- Its code can't run in the browser in any case.
+
+**Fix, engine.** `CL_CheckBrowserCompatible` (`cl_parse.c`) runs right after
+the gamestate's systeminfo, before any download. If `sv_referencedPakNames`
+has a `legacy/legacy_*` pak other than `legacy_v2.86.2`, it shows a clear
+error and calls `Module.etjsOnIncompatible(addr, pak)`. Verified: the error
+reads "This server runs a modified ET: Legacy (...)".
+
+**Fix, shared memory.**
+- `etjs.js` POSTs `/api/servers/incompatible {addr, pak}`.
+- The gateway accepts it only from our origin, only for a `legacy/legacy_v*`
+  pak name, and only if that client relayed to that server in the last
+  15 min (`Gateway.playedRecently`).
+- Flags last 24 h (`ServerBrowser.flag`). The list then shows
+  `compatible: false, reason: "modified game code (...)"`.
+- Verified: real report 204; a report for a server never joined 403; a
+  report from another origin 403.
+- The browser also remembers flags locally (`etjs.incompatible`, 24 h).
+
+**Why the status query can't catch these.**
+- Surveying all 331 listed servers, some forks advertise themselves
+  (`goldstar_game`, `etgold_mode`, ...), but not reliably (the Goldstars
+  marker was missing from some replies), and netCoders shows nothing.
+- The pure pak list only arrives on connect, so detection on connect plus
+  sharing is the robust route.
+
+**Filters** (play page). Search (name, map or address), "With players"
+(humans > 0, default on), "Hide full" (default on), and a count ("3 of 57").
+Choices are remembered (`etjs.filters`). A server from a shared link always
+shows.
+
+**Invite link.**
+- The engine reports the server it joined, or '' on disconnect
+  (`Module.etjsOnServer`, from `CL_ParseGamestate` / `CL_Disconnect`).
+- The page then shows an Invite button that copies
+  `<origin>/play/?connect=<addr>`, with a box showing the link if the
+  clipboard is refused.
+- The address bar is updated too.
+- Verified on 15.204.218.180:27850 (custom map uje_goldrush downloaded and
+  loaded fine).
+
+**Menu sound/lag.**
+- In the built-in pane the menu was smooth: 60 fps, 0.7 ms work, audio
+  callback every 21.3 ms (max 22.4).
+- SDL's browser audio uses a ScriptProcessor on the main thread with 1024
+  samples (21 ms at 48 kHz). Any main-thread hiccup longer than that
+  crackles. The mixer already paints 200 ms ahead (`s_mixahead 0.2`), so the
+  buffer was the weak point.
+- Now `+set s_sdlDevSamps 2048` (~43 ms). Not verified on the user's
+  machine; if lag remains, get the Chrome version, display refresh rate and
+  whether the cursor or the whole picture stutters.
+
+## 2026-12-11: Keeping the mouse in the game
+
+Desktop ET keeps the mouse captured in game and in its menus; it releases it
+only for the console (windowed) and loading screens (`IN_Frame`). In the
+browser, pointer lock is also released by the browser itself: **Esc always
+releases it** (unless keyboard lock is active), as does switching tabs or apps.
+Before this change, only a click on the canvas recaptured it (SDL re-requests
+on mousedown), and that click also fired the weapon.
+
+- **The engine tells the page what it wants.** `IN_GrabMouse` (`sdl_input.c`)
+  calls `Module.etjsOnMouseGrab(relative)` via EM_ASM when the relative mode
+  changes. `manageMouseCapture` in `etjs.js` combines that with
+  `pointerlockchange` and fires `etjs:capture` `{ wanted, locked }` on the
+  canvas.
+- **Resume cover** (`#capture`, `play.js`): shown when `wanted && !locked`.
+  The click lands on the cover, not the canvas, so it never reaches the game,
+  and it requests pointer lock again (raw movement when supported). After a
+  refusal the cover stays up.
+- **Full screen** button and Alt+Enter (captured before the game sees it,
+  like desktop's shortcut). In Chromium it also calls
+  `navigator.keyboard.lock(['Escape'])`, so Esc goes to the game and the mouse
+  stays captured; holding Esc leaves full screen. In Safari and Firefox,
+  Esc always releases the mouse, and the cover says so.
+- A window resize after entering full screen goes through the normal resize
+  path (vid_restart at full resolution).
+
+Tested in the built-in browser pane: event sequence wanted on, off during
+loading, on in game; the cover and hint appear; the click requests the lock.
+**This pane refuses pointer lock entirely**
+(`SecurityError: The root document of this element is not valid for pointer
+lock`, even with user activation), so the actual lock, raw movement and
+keyboard lock must be checked in a regular Chrome/Safari/Firefox window.
+
+## 2026-12-11: Window resize, library reloads, raw mouse, latency budget
+
+**Resize at full sharpness.**
+- `followWindowSize` in `etjs.js`: 400 ms after the window stops changing,
+  it calls `Sys_EmscriptenResize(w, h)` (`sdl_input.c`). That sets
+  `r_mode -1` and the custom size, then schedules a `vid_restart`, the same
+  path a desktop window resize takes.
+- `r_allowResize 0`, so SDL's own canvas resizing stays out of the way.
+- The CSS aspect box (`keepAspect`) covers the moment before the restart.
+- Tested: 597x679 to 1000x600 while connected gives a 2000x1200 backing
+  at DPR 2, and the game keeps running.
+
+**Bug found: Emscripten never unloads libraries.**
+- The first in-game resize failed with
+  `CG_SetLerpFrameAnimationRate: Bad animation number: 12 (numAnimations: 0)`.
+- `dlclose()` keeps the library, and the next `dlopen()` of the same path
+  returns the old instance with its stale globals. The desktop game reloads
+  cgame/ui with fresh memory on every vid_restart **and every map change**,
+  so a map rotation could hit this too.
+- Loading under a new name every time would leak cgame's 68 MB of
+  data+bss per reload.
+- Fix (`sys_main.c` / `sys_loadlib.h`): `Sys_LoadLibrary` goes through
+  `Sys_EmscriptenLoadLibrary`. EM_JS wraps the loader's `getMemory()` to learn
+  where a library's memory is. On first load it stores the image up to the
+  last non-zero byte (cgame 249 KB, ui 29 KB). On every later load it writes
+  the image back and zeroes the rest. The library then starts as fresh as on
+  desktop.
+- Verified: resize while connected, no error, game continues.
+
+**Raw mouse.** `useRawMouse` in `etjs.js` asks for pointer lock with
+`unadjustedMovement: true` (no OS acceleration, as with desktop raw input).
+It falls back to plain capture where unsupported (Safari, Firefox), and
+refusals no longer produce uncaught promise errors.
+
+**Latency budget (measured, M1 / Chromium, 60 Hz display).**
+
+| Part | Now |
+|---|---|
+| Engine input/network frames | ~125/s (8 ms), like desktop `com_maxfps 125` |
+| Painted frames | display rate (60 Hz here; 120/144 Hz screens get more) |
+| Render work per painted frame | ~3.7 ms (headroom for ~250 fps if the display allowed) |
+| Gateway hop (local) | well under 1 ms, TCP_NODELAY, no compression |
+| Network round trip to the test server (85.235.65.19) | ~260 ms, the dominant cost (distance) |
+
+Next ideas, by value:
+1. Run the gateway next to the game servers (server operators, see the
+   ET:Legacy email). Then the WebSocket leg is user-to-nearby-host and
+   the UDP leg is ~0 ms.
+2. WebTransport datagrams instead of WebSocket: no TCP head-of-line
+   blocking when packets are lost. Needs an HTTP/3 gateway (Node has none
+   built in; Go or Rust).
+3. `desynchronized` low-latency canvas (Chromium) to skip a compositor
+   frame. Test for tearing first.
+4. Render from a worker (OffscreenCanvas) so page work can't delay frames.
+
+## 2026-12-11: Gamma/overbright pass and 125 Hz input frames
+
+**Gamma and overbright.**
+- Browsers have no hardware gamma ramp. Before this, `deviceSupportsGamma`
+  was false, which also turned off overbright lighting (`tr.overbrightBits = 0`),
+  so maps looked dull and flat compared with desktop ET.
+- Now `GLimp_SetGamma` hands the game's ramp to `wgl_SetGamma`
+  (`sdl_glimp.c`). While the ramp is not the identity, the backend draws the
+  frame into an offscreen target and `wgl_Present()` maps it through a
+  256x1 lookup texture in one fullscreen triangle. When the default
+  framebuffer is multisampled, the target is a multisampled renderbuffer
+  plus a blit resolve.
+- `deviceSupportsGamma` is true on Emscripten (unless `r_ignorehwgamma`), and
+  the "no overbright in windowed mode" rule in `R_SetColorMappings` is skipped:
+  the pass only covers the canvas, not the desktop.
+- Screenshots read the scene before gamma and get `R_GammaCorrect` in
+  software, the same as on desktop.
+- Verified: 1 present pass per painted frame, `u_lut` program bound; Oasis
+  shows the bright desktop lighting. Cost: inside the same ~3.7 ms frame.
+- The canvas has no MSAA now (`SAMPLES` 0); the preset's `r_ext_multisample 4`
+  does not reach the WebGL context. Left as is.
+
+**125 Hz input/network frames.**
+- Before: one `Com_Frame` per `requestAnimationFrame`, so on a 60 Hz display
+  user commands went out every ~17 ms (`cl_maxpackets 125` could not be met),
+  mouse input was read at 60 Hz, and movement used 16–17 ms command steps
+  instead of desktop ET's 8 ms (`com_maxfps 125`).
+- Now the page also runs a timer (`startInputLoop` in `etjs.js`) that calls
+  `Sys_EmscriptenTick()`. When a frame is due by `com_maxfps` (clamped 30–250),
+  it runs `Com_Frame` with `sys_skipRender` set, so `CL_Frame` skips
+  `SCR_UpdateScreen`. Painted frames still come from rAF.
+- Measured (60 Hz display): 60 painted + 67 logic frames = ~127 frames/s.
+  Paint work median 3.7 ms, p95 4.8 ms.
+- Hidden tabs throttle timers to ~1/s, which still keeps the connection alive
+  (rAF alone stops completely in a hidden tab).
+
+**Network path, checked, unchanged.**
+- The gateway's `ws` sets TCP_NODELAY and has `perMessageDeflate: false`:
+  every UDP packet becomes one WebSocket frame, sent immediately.
+- Client defaults are already competitive: `cl_maxpackets 125`,
+  `cl_packetdup 1`, `rate 25000`, `snaps 20` (the server caps these).
+
+## 2026-12-11: Closing the tab leaves the server
+
+The `pagehide` handler in `etjs.js` calls `Module._Sys_EmscriptenPageHide()`
+(`sys_main.c`, exported with `-sEXPORTED_FUNCTIONS`), which runs
+`CL_Disconnect(qfalse)`. The engine sends its reliable "disconnect" three
+times over the still-open WebSocket. Then the page closes, the WebSocket
+closes, and the gateway closes the UDP relay socket.
+
+Test (Baller bots server): `etjs-dev` was listed in `getstatus`, the tab
+navigated away, and the player was gone ~3 s later (48/49 players). Before
+this, a closed tab held the slot until `sv_timeout`.
+
+Not covered: a browser crash or a killed process sends nothing, so the
+server falls back to its timeout.
+
+## 2026-12-11: WebGL2 backend replaces GL emulation
+
+`src/renderercommon/tr_webgl.c` / `tr_webgl.h` (renderer1, Emscripten only).
+Built with `-sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2`, without
+`LEGACY_GL_EMULATION`. SDL asks for an ES 3.0 context (WebGL2).
+`Sys_EmscriptenFrame` calls `wgl_Flush()` after every `Com_Frame`.
+
+Same scene (Baller mlb_bergheim / oasis bots server, Apple M1, Chromium):
+
+| | GL emulation | WebGL2 backend |
+|---|---|---|
+| Game code per frame | 4.7–104 ms | 2.8–3.1 ms (p95 4–6 ms) |
+| Frame rate (pane visible) | 3–12 fps | 60 fps (display refresh), ~5x headroom |
+| `useProgram` per frame | ~1500 | ~41 |
+| Buffer uploads per frame | ~1500 `bufferSubData` | 1 vertex + 1 index `bufferData` |
+| Draws per frame | ~750 | ~340 |
+
+- Weapon and player models are textured now (the white models were an
+  emulation bug).
+- **Measuring:** a hidden Browser pane throttles `requestAnimationFrame`
+  to ~30 Hz. Only trust frame rates while the pane is visible.
+- **Fixed during testing:** the config-script block first applied to every
+  `.cfg` read, which broke `weapon.cfg` (data in `legacy_v2.86.2.pk3`). It
+  now only applies while `Cmd_Exec_f` reads (`fs_execRestricted`). Our
+  assets pak now ships ET:Legacy's own `.cfg` files (default, presets), so
+  startup presets execute from `fs_basepath`.
+- **Fixed:** the render size is chosen at start. A later window resize
+  stretched the picture, so the play page now sizes the canvas box to the
+  game's aspect ratio (box, not `object-fit`, so SDL's mouse mapping stays
+  right).
+
+Still open:
+- Follow window resizes at full resolution (vid_restart is slow; maybe
+  render to an FBO sized to the window).
+- Gamma/overbright pass. Browsers ignore hardware gamma (`deviceSupportsGamma`
+  is false), so maps lose their overbright lighting.
+- Latency: frames are tied to the display refresh rate; look at
+  `com_maxfps`, `cl_maxpackets` and running input/network steps between
+  frames.
+- Preset `r_ext_multisample 4` overrides our `+set ... 0` (MSAA on the
+  canvas). Decide deliberately.
+
+## 2026-12-11: Sound controls, fonts, outreach
+
+- **Game mute:** the loader passes SDL2 a proxied `AudioContext` whose
+  `destination` is our own `GainNode`. Suspending the context doesn't work:
+  SDL resumes it on every click. Play page: a "Sound on/Muted" button and
+  Alt+M (handled in the capture phase, so the game never sees it),
+  remembered as `etjs.muted`.
+- **Site ambience:** synthesized with Web Audio, no recordings. Wind,
+  distant artillery, far-off bursts, and button clicks. Off by default,
+  remembered as `etjs.siteSound`, suspended while the tab is hidden.
+- **Fonts:** Black Ops One (OFL), Stardos Stencil (OFL) and Special Elite
+  (Apache 2.0), unmodified from github.com/google/fonts, in
+  `web/public/assets/fonts/` with their licenses. Served as TTF with Brotli
+  (fontTools isn't installed for a WOFF2 conversion).
+- **Fan art:** nothing usable with a clear license yet; see
+  `docs/outreach/FAN_ART.md`. A CC BY 3.0 piece was rejected because it
+  redraws the official logo (trademark).
+- **ET:Legacy outreach:** draft in `docs/outreach/etlegacy-email.md`.
+  It asks about upstreaming, wasm cgame/ui in the official pak, logo and
+  artwork use, and a browser-ready server flag.
+
+## 2026-12-11: Performance investigation, download safety, q3js comparison
+
+### Frame rate (Apple M1, Chromium/ANGLE Metal, canvas 1194×1358 at DPR 2)
+
+| Situation | Game code per frame | Time between frames | Effective fps |
+|---|---|---|---|
+| Main menu | small | 16.7 ms | 60 |
+| Spectating, free camera (Baller mlb_bergheim) | 4.7 ms | 83 ms | ~12 |
+| Following a player, full HUD | 104 ms | 300 ms | ~3 |
+
+Per frame in game, through Emscripten's `LEGACY_GL_EMULATION`:
+~750 `drawElements`, ~1500 `bufferSubData` (1.5 MB), ~1500 `useProgram`,
+~3000 `bindBuffer`, ~2400 attribute enable/disable pairs.
+
+**Cause:** the emulation re-uploads client-side vertex arrays for every draw.
+It keeps a single temporary index buffer per size bucket
+(`GL.getTempIndexBuffer`) and a ring of 64 vertex buffers per size, so buffers
+still in use by the GPU are overwritten hundreds of times per frame. ANGLE on
+Metal has to wait or copy each time. The long-animation-frame API showed
+~140 ms per frame before rendering even starts, with only ~9 ms of script.
+
+Tried in game, no real effect: `r_flares 0; r_dynamiclight 0; r_drawfoliage 0`.
+
+Options checked and rejected:
+- `rendererGLES`: OpenGL ES **1** fixed-function, which WebGL can't run.
+- `renderer2`: experimental GL3 renderer, unmaintained upstream.
+- Emulation tuning (`GL_FFP_ONLY`, `GL_UNSAFE_OPTS`): doesn't change the
+  per-draw upload pattern.
+
+**Decision:** write a WebGL2 backend for renderer1 (`tr_webgl.c`):
+- one small GLSL ES 3.0 shader with variants compiled on first use: texture
+  env modes, two texture units, alpha test, linear/exp fog, portal clip plane;
+- draws recorded during the frame, geometry uploaded once per flush, state
+  replayed with only the changes applied;
+- a flush before anything that reads or changes GPU objects (texture uploads,
+  clears, `readPixels`, framebuffer changes, swap);
+- gamma/overbright through a final full-screen pass driven by
+  `GLimp_SetGamma`, because browsers ignore hardware gamma (this is likely
+  why maps look flat and dark);
+- `r_flares` off: WebGL2 can't read the depth buffer, and a synchronous
+  readback would stall the frame anyway.
+
+q3js uses ioquake3's `renderergl2` on WebGL2 (`-sMIN_WEBGL_VERSION=2`). That
+option doesn't exist for ET.
+
+### Rendering defects seen
+
+- Some models render white/untextured (truck on uje_goldrush). Probably a
+  GL-emulation texture-unit bug; expected to disappear with the backend.
+- MOTD connection to `motd.etlegacy.com:27951` is refused by the gateway
+  (not a game server in the master list). Harmless.
+
+### Server list false positives
+
+`85.190.107.14:27960` (netCoders) reports `gamename legacy`,
+`mod_version v2.86.2` and the stock version string, but its pure list
+contains `zz_netcoders_noheat_v3.pk3` with native cgame binaries, so we
+refuse it after connecting. Nothing in `getstatus`/`getinfo` gives this away.
+Options: a server-side probe that performs the connect handshake and reads
+`sv_referencedPakNames` from the gamestate (needs Huffman, see q3js
+`huffman.ts`), or a denylist learned from failed joins (only counted when the
+gateway saw that client talk to that server).
+
+### Download safety (end users)
+
+- Mod code is never loaded from downloaded pk3s (basepath only).
+- Everything runs inside the browser sandbox. A malformed map can at worst
+  break the tab, not the computer.
+- Downloads go through `/dl`: `.pk3` only, public hosts, web ports, 512 MB.
+  The engine-side fetch has the same cap.
+- **Fixed:** `exec` read `.cfg` files from any pak, so a server could ship an
+  `autoexec.cfg` that runs on every start. On Emscripten, `.cfg` files are
+  now only read from paks under `fs_basepath` (`files.c`,
+  `FS_FOpenFileReadDir`). Loose files in the profile still work.
+- Known residual: a downloaded pak can still override `ui/*.menu` scripts,
+  as on desktop ET.
+
+### q3js security, for comparison
+
+- The gateway is a fixed 1:1 proxy to its own game server, so there is no
+  open-relay risk.
+- It has a connection cap, packet size cap, idle timeout, ban list and
+  trusted proxy hops.
+- It has no Origin check and no CSP, and its nginx config sets
+  `Access-Control-Allow-Origin *` and `nosniff`.
+
+Our relay reaches third-party servers, hence the master-list allowlist,
+private-address blocking, Origin checks and per-client limits.
+
+---
+
+## 2026-12-11: Hardening pass
+
+- **Command injection:** `Com_ParseCommandLine` splits on `+` even inside
+  quotes, and `;` separates commands. `/play/?connect=1.2.3.4;unbindall`
+  would have run commands. Now `web/public/args.js` sanitizes names and
+  validates addresses, with tests in `gateway/test/security.test.mjs`.
+- **CSP:** `script-src 'self' 'wasm-unsafe-eval'`, no inline script or
+  style. Verified in game: zero violations.
+- **Compression:** Brotli `etl.wasm` 2.48 MB → 0.90 MB.
+- **Gateway attack test:** no Origin → 403, cross-site → 403, unlisted
+  server → 403, 20 sockets → 4 rejected with 429 (per-client limit 16),
+  8000-byte packet → closed with 1009.
+- Engine starts compiling while game data downloads; pk3s stream into a
+  preallocated buffer and are handed to the filesystem without a copy.
+
+## 2026-12-11: Safari kept asking for "Input"
+
+Emscripten's default stdin calls `window.prompt()`. Fixed with
+`stdin: () => null` and `+set ttycon 0`.
+
+## 2026-12-10: First live connection
+
+See `STRATEGY.md` section 10. Black screen causes: WebGL1 needs the texture
+internal format to equal the data format (`GL_RGBA`), 16-bit indices,
+`GL_ENABLE_GET_PROC_ADDRESS=0` plus an `eglGetProcAddress` stub. The
+"Unpure client" error was fixed by referencing `legacy_v2.86.2.pk3` for
+cgame/ui.
