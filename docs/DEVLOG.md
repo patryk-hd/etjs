@@ -6,6 +6,31 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-12: Getting-started guide, honest website
+
+The GitHub Pages site read like a live service (a "Live public servers"
+board, counters, "Deploy now"), but nothing is playable there. Now:
+- **docs/GETTING-STARTED.md**: tools, Emscripten, clone, build, game files,
+  start, play, hosting, troubleshooting. The README links it at the top.
+- **Website** (`scripts/pages-site.mjs`): "Not playable online yet" in the
+  hero, a "How to play today" section in place of the server board,
+  "Get started" buttons to the guide. Each rewrite fails the Pages build if
+  its source text in index.html changes. The page served by etjs itself is
+  unchanged.
+
+**Fresh-clone test** (clone from GitHub, `npm install`, `make client`, join):
+- Found a bug: every server was refused as "modified or unsupported". The
+  engine names its version with `git describe`. The submodule is shallow
+  (no tags), so the build was "2.86-dirty", not "v2.86.2", and no server's
+  `legacy_v2.86.2.pk3` matched. A rebuild of a full checkout would also
+  break, since the fork's own commit makes it "v2.86.2_dirty".
+- Fix: `scripts/build-client.sh` sets `CI_ETL_DESCRIBE`/`CI_ETL_TAG`
+  (read by ETLVersion.cmake) to `v2.86.2` (override: `ETJS_ENGINE_VERSION`)
+  and prints the version.
+- After the fix the fresh clone joined a live server (Radar Winter) as a
+  spectator. Clone ~3 min, build 20 s with cached Emscripten ports.
+- Only tested on macOS; the guide marks the Linux and WSL 2 steps untested.
+
 ## 2026-12-12: Faster server list
 
 The gateway already polled servers in the background and answered
