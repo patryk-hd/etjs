@@ -6,6 +6,67 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-15 (later): More servers joinable, fewer dead ends
+
+**What the live list looks like:** 98 of about 340 servers are marked
+browser-ready (62 on 2.86.2, 20 on 2.84.0, 9 on 2.83.2, 7 on 2.86.0). The
+fullest ET: Legacy servers are not among them: two TeamMuppet servers (75
+players together at survey time) report version "2.83" and weren't tried, and
+Hirntot (about 30) brings its own game code.
+
+**New versions:** cgame for v2.86.0 and v2.84.0, built with
+`build-legacy-version.sh` without changes (user approved the sources). The
+Client workflow builds them too. The home page labelled servers on older
+versions desktop-only although they worked; fixed.
+
+**Which pack decides (`CL_CheckBrowserCompatible`).** A server sends the names
+of all packs in its mod folder in search order (`FS_ReferencedPakNames`), not
+only used ones. We refused on any unknown `legacy_v...` pack, so servers with
+packs left over from updates were refused. PT-ELITE runs 2.86.2 and still has
+the 2.85.0, 2.84.0 and 2.83.2 packs. Now:
+- the first `legacy_v...` pack decides (forks sort before the official one);
+- no such pack means the server has its own build: refused before any download.
+  Hirntot (`ht260820_legacy_2.86.0.pk3`) used to fail only after over 100 MB;
+- own cgame in another pack next to the official one still shows only after the
+  downloads (`Sys_LoadGameDll`), but is reported now.
+
+**Reports** are kept in `ETJS_STATE_DIR/incompatible-servers.json` for a day,
+across restarts. Reports for versions we have added since are dropped. The play
+page offers the busiest joinable server with a free slot; one click joins it.
+
+**Download bugs found on the way** (engine, `CL_ParseDownload`; the first two
+are in upstream ET: Legacy's code as well and worth reporting there):
+- *Late redirects.* The server repeats "download from this URL" until it sees
+  our answer. A file that arrives faster than that leaves repeats behind: the
+  engine took one for the next file's address (wrong file, downloaded again), or
+  didn't read the message to its end and failed with "Illegible server message
+  255".
+- *Files over 32 MB from the game server never finished.* Blocks are 1 KB and
+  their number is sent as 16 bits. legacy_v2.84.0.pk3 is 32.7 MB, so every
+  2.84.0 server without a download site was affected.
+- *`sv_wwwBaseURL` without `http://`* was rejected by our proxy; libcurl accepts
+  it.
+
+**Gateway bug:** an idle connection got "400 Bad Request" written to it after
+its timeout. Browsers keep spare connections and read that as the answer to
+their next request: an empty page now and then. Idle ones are just closed now.
+
+**Tested** (Chromium pane, gateway on this Mac, joined as spectator):
+
+| Server | Result |
+| --- | --- |
+| [AT] inMemoryofErwin (2.86.0) | joined |
+| PL - 3er Public (2.84.0) | joined; 32.7 MB pack from the game server, about 4 minutes |
+| Team bunny Scrims #2 (2.84.0) | joined |
+| =[G!X=] Originals, wf-gaming.nl, BallerBude (2.86.2) | joined |
+| Hirntot (2.86.0) | refused within 10 s, reported |
+| wolfieyard.com FFA (2.86.2) | own cgame in `zz_wolfieyard_ffa.pk3`: refused after the downloads, reported |
+| Wolffiles #1vs1 (2.84.0, empty) | game starts, then "cl.snap.serverTime < cl.oldFrameServerTime", both times. **Open** |
+| PT-ELITE (2.86.2, with leftover packs) | joined; about 11 minutes for two unneeded 30 MB packs |
+
+**Open:** a first visit to a server without a download site takes minutes (about
+100-150 KB/s for a 33 MB pack). etjs could offer the official packs itself.
+
 ## 2026-12-15: Game files in the browser, website and server apart, deploy image
 
 **Goal:** open the website, pick a server, play.
@@ -76,12 +137,8 @@ could be joined:
 | LinuxGSM, PT-ELITE | list says v2.86.2, pak is `legacy_v2.86.0.pk3`: refused, reported |
 | [ETGold] Official | joined |
 
-Ideas:
-- build cgame for v2.86.0 (`build-legacy-version.sh` exists);
-- report the second kind too (`sys_main.c:1024`, and the gateway's
-  `MODIFIED_PAK` pattern);
-- keep reports across restarts (they are in memory only);
-- offer the next server when one refuses.
+(Followed up the same day, see the next entry up. The LinuxGSM/PT-ELITE row
+was a wrong conclusion: they do run 2.86.2.)
 
 ## 2026-12-12: First-run game files setup; browser-first direction
 
