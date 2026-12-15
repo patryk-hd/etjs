@@ -6,6 +6,128 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-15: Game files in the browser, website and server apart, deploy image
+
+**Goal:** open the website, pick a server, play.
+
+**Game files (`web/public/game-files.js`):**
+- ET: Legacy's mirror also has the loose packs:
+  `https://mirror.etlegacy.com/etmain/pak0.pk3` (228,138,631 bytes) and
+  pak1/pak2, with `Access-Control-Allow-Origin: *` and range requests. That is
+  228 MB instead of the 276 MB archive, and nothing to unpack.
+- If the etjs server has the packs (`/data/manifest.json`), they come from
+  there as before. If not, the browser gets them from the mirror, checks
+  size and SHA-256, and keeps them in Cache Storage. A dropped connection
+  continues where it stopped.
+- The ET: Legacy team is OK with etjs pointing players at their mirror
+  (told to us by the project owner, 2026-12-15).
+- First visit: the play page shows id Software's license
+  (`assets/ET-EULA.txt`, as shipped with the game) and the button reads
+  "Accept & deploy". Nothing is downloaded before that click.
+- The license allows free, unmodified copies and forbids modified ones, so we
+  don't repack. It would save little: pak0 is 196 MB with zstd -19, 177 MB
+  with xz -9e. The big parts are .wav (106 MB packed) and .tga (80 MB).
+- The server-side setup page of 2026-12-12 was replaced by this before it was
+  committed.
+
+**Join goes straight in** when the packs are stored and a name is saved. The
+home page leaves a note in sessionStorage, so a link from elsewhere never
+starts a game by itself.
+
+**Website and etjs server can be on different hosts:**
+- `web/public/config.js` (`relay`, `gameFiles`) and `site.js`; all site paths
+  are relative now, so it works under `/etjs/`.
+- `ETJS_ALLOWED_ORIGINS` sites also get CORS on the server list, the
+  incompatible-server report and `/dl`. The server's own pages always work.
+- `ETJS_RELAY_URL=https://... node scripts/pages-site.mjs` builds the playable
+  site; without it, the plain home page as before. The Pages workflow reads
+  the repository variable of that name.
+
+**Deploy:** `deploy/install.sh` (Docker, Caddy with automatic https,
+`<ip>.sslip.io` if there is no domain), `docs/HOSTING.md`, and workflows that
+build the client in CI and publish `ghcr.io/patryk-hd/etjs` for x86 and ARM.
+
+**Fixed:** `build-legacy-version.sh` fetched the release tag from the
+submodule's origin. In a fresh clone that is our fork, which has no tags; it
+now fetches from upstream.
+
+**Tested** (Chromium pane, M1): site on :8093 under `/etjs/`, separate etjs
+server on :8094, packs from a local server on :8096, a placeholder license.
+First visit, report of a modified server across sites, map download through
+the other host, and a return visit: one click on Join, in the match on
+"[ETGold] Official" (oasis) in under 18 s including a small download.
+**Not tested:** the image, the installer, the workflows (no Docker here), and a
+full 228 MB download from the mirror (headers and the first bytes only).
+
+**"Browser-ready" promises too much.** Of five servers that gave a result, one
+could be joined:
+
+| Server | Result |
+| --- | --- |
+| (L\|GS#1) Legacy Reloaded | `legacy_v2.86.2_goldstars_v1.1.2.pk3`: refused, reported |
+| netCoders WarFare | own cgame in `zz_netcoders_noheat_v3.pk3`: refused only after the downloads, **not reported** |
+| LinuxGSM, PT-ELITE | list says v2.86.2, pak is `legacy_v2.86.0.pk3`: refused, reported |
+| [ETGold] Official | joined |
+
+Ideas:
+- build cgame for v2.86.0 (`build-legacy-version.sh` exists);
+- report the second kind too (`sys_main.c:1024`, and the gateway's
+  `MODIFIED_PAK` pattern);
+- keep reports across restarts (they are in memory only);
+- offer the next server when one refuses.
+
+## 2026-12-12: First-run game files setup; browser-first direction
+
+(The setup page described here was replaced on 2026-12-15, before it was
+committed.)
+
+**Built:**
+- `gateway/src/game-data.mjs`: installs `etmain/pak0-2.pk3` from the free
+  2003 release (`et260b.x86_full.zip`, 276 MB, SHA-256 2a8fef8e…).
+  - The ZIP's first entry is a Makeself 2.1.5 installer: 401 script lines,
+    then a gzip-compressed tar. We unpack while downloading (ZIP → skip the
+    script → gunzip → tar) and never run the script. It takes 1.2 s for the
+    local file.
+  - Only the three packs and the id Software license are kept. Each pack's
+    SHA-256 must match the release (they match a normal install).
+  - Packs move into place only after the player accepts the license. The
+    page shows that license from the download itself.
+  - Downloads use plain http/https: Node's `fetch()` crashed the whole
+    process (undici `assert(!this.paused)`) when a paused download's
+    connection closed.
+- `/setup/` page; `/` and `/play/` redirect there while `pak0.pk3` is
+  missing.
+  - Setup actions are allowed only from this computer (loopback, no
+    X-Forwarded-For, Host 127.0.0.1/localhost against DNS rebinding,
+    same Origin), and only while files are missing.
+  - `ETJS_GAME_URL` overrides the source; `ETJS_PUBLIC_DIR` sets what is
+    served.
+- Tests: a made-up release with the same layout (4 tests). Download,
+  license and decline were tried in the browser; Accept was left for a person.
+
+**Desktop app (Electron):** started, then paused before installing anything.
+
+**Browser-only setup is possible.** A page on any site can read
+`mirror.etlegacy.com/vanilla-files/et260b.x86_full.zip`
+(`Access-Control-Allow-Origin: *`; tested from patryk-hd.github.io).
+Splash Damage's CDN blocks pages. Browsers have
+`DecompressionStream('deflate-raw')`/`('gzip')`. So the browser can do
+what game-data.mjs does and keep the packs in its own storage, with etjs
+never serving game files. We should ask ET:Legacy before sending players
+to their mirror (276 MB each; they have since agreed, see 2026-12-15).
+
+**How q3js.com does it:** its repo ships no data, but the site's own asset
+server sends the Quake 3 packs to every visitor. QuakeJS did the same with
+the Quake 3 demo files.
+
+**Direction (user, 2026-12-12):**
+- browser + hosting;
+- a self-host option for anyone;
+- a ready image to deploy on a freshly rented server.
+
+ET:Legacy publishes `etlegacy/server` on Docker Hub (~76k pulls, updated
+2026-12-11). etjs already has a Dockerfile and `docker compose`.
+
 ## 2026-12-12: Getting-started guide, honest website
 
 The GitHub Pages site read like a live service (a "Live public servers"
