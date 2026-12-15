@@ -56,8 +56,15 @@ server on :8094, packs from a local server on :8096, a placeholder license.
 First visit, report of a modified server across sites, map download through
 the other host, and a return visit: one click on Join, in the match on
 "[ETGold] Official" (oasis) in under 18 s including a small download.
-**Not tested:** the image, the installer, the workflows (no Docker here), and a
-full 228 MB download from the mirror (headers and the first bytes only).
+**Not tested before the push:** the image, the installer, the workflows (no
+Docker here), and a full 228 MB download from the mirror (headers and the first bytes only).
+
+**After the push:** the Image workflow built the client, passed its checks of
+the running x86 image and published x86 and ARM images. Its first run failed:
+the root `package.json` makes `gateway` an npm workspace, so `npm ci` in
+`gateway/` looked for the lockfile in the root. `npm ci --workspaces=false`
+fixes it. The installer still hasn't been run on a real server, and the ARM
+image was built but not started.
 
 **"Browser-ready" promises too much.** Of five servers that gave a result, one
 could be joined:
