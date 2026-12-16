@@ -6,6 +6,33 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-16 (late night): Who can get into a room
+
+Went through the room code as a stranger without the link. Getting in wasn't
+possible: offers are sealed with AES-GCM under a key made from the room's code
+(79 random bits), and the sealed description holds the fingerprint of the
+browser's WebRTC certificate, so only its maker can complete the connection.
+
+Found and fixed around it:
+
+- *Copied messages.* Relays are public, so anyone can send an old offer once
+  more. The host closed the guest's working connection as soon as it saw an offer
+  it didn't know: a stranger could throw players out. Now each sealed message is
+  read once (by its iv), and the old connection stays until the new one is open.
+- *Chat that looks like the server's log.* A player could write "Server: oasis"
+  and change the map shown in the host's panel. Only whole lines count now.
+- *"Duplicate tab"* copied the host's or a guest's memory of the room: two hosts,
+  or two tabs taking each other's place. A Web Lock holds the place; the copy
+  joins as a new player.
+
+Tested on the Pages copy over real relays, with a third tab recording and
+resending everything on the room's topic (also after the host reloaded): nothing
+readable, nobody disconnected. Two tabs of one browser can play each other.
+
+Not protected against, on purpose: someone who has the link. They can join, and
+could pretend to be the host or another guest while a connection is made. Leaving
+out single players would need a lock or ban in the Room panel.
+
 ## 2026-12-16 (late night): Rooms made fast, votes fixed
 
 **The focus is now rooms between friends** (1v1 to 6v6, opened by link): quick
