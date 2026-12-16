@@ -6,6 +6,147 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-16 (night): Rooms, first version
+
+The prototype below is now a feature: `/room/` creates a room (1v1 to 6v6, six
+maps, Stopwatch), and its link brings friends in. It needs only the static
+website, so GitHub Pages now publishes the game itself.
+
+**Finding each other.** Our own small Nostr client instead of Trystero:
+`rooms/schnorr.js` (signatures, checked against the BIP-340 vectors),
+`rooms/secret.js` (code to topic and AES-GCM key) and `rooms/meeting.js`. Tried
+12 public relays with a new key and 1.8 KB messages:
+
+- All messages passed, in 0.3-0.6 s: nos.lol, relay.primal.net, nostr.mom,
+  relay.snort.social, offchain.pub, nostr.bitcoiner.social. These are in
+  `config.js`; every message goes to all of them.
+- Nothing passed: relay.damus.io, relay.nostr.band, nostr.oxtr.dev,
+  relay.mostr.pub, nostr-pub.wellorder.net. relay.nostr.net passed 2 of 6.
+
+Relays don't keep these messages, so a guest repeats its offer every 3 s until
+the host answers. Each side sends one message, with all its addresses in it.
+
+**Pure mode works.** The assets pack holds marker files named like the game
+code, and `FS_BrowserModuleDir` accepts that pack. The competition rules run
+unchanged.
+
+**Rules.** 3v3, 5v5 and 6v6 use ET: Legacy's own. 2v2 comes from the 3on3 rules
+and 4v4 from the 5on5 ones. 1v1 also comes from 3on3: ET: Legacy's 1on1 rules
+allow only field ops, so nobody could do the objectives of the original maps.
+
+**Latency.** The host's page hands each guest's WebRTC channel to the server's
+worker, so guests don't wait while the host's page draws a frame. Where a
+browser can't hand it over, the page passes the packets along (tested by force).
+
+**Tested** (one Mac, Chromium, real relays, separate browser profiles):
+
+- 1v1 on Radar: both ready with F3, countdown, round running. 2v2 rules on
+  Oasis: the first round's time ran out, sides swapped, round two waited with
+  the time to beat.
+- Host changes map and format during a match: everyone follows, teams stay.
+- Host leaves: guests are told. Host comes back or reloads: they rejoin.
+- Four players (one host, three guests): server 3% of a core, at most 3.4 ms.
+- All 36 map and format combinations, one after another in one server (node).
+- No direct connection possible: the guest gets an explanation after ~35 s.
+- The GitHub Pages copy, in a subfolder and with its security policy.
+
+**Not tested:** the internet, Firefox and Safari, a full 6v6, the host's tab in
+the background, real movement and fights under load.
+
+**Open:** a relay (TURN) for networks that refuse direct connections; captains
+banning maps; giving a player who reloads their team back (they return as a
+spectator); 4v4 to 6v6 on Oasis runs 30 minutes a round, because ET: Legacy's
+5on5 and 6on6 rules have no entry for it.
+
+## 2026-12-16 (evening): Wolfieyard compared
+
+[Wolfieyard](https://www.wolfieyard.com/) is matchmaking for the desktop game,
+in closed playtests: a 3v3 queue, captains ban regions and maps, then a rented
+dedicated server starts for that match. It keeps Elo and stats.
+
+Its published source (read, not used) is only a Windows menu for ET: Legacy
+2.86.2, GPLv3 like ours: ET: Legacy's `ui` plus about 280 lines that talk to
+their website. The matchmaking service and server setup aren't in it. Nothing
+in it helps run matches in a browser.
+
+Worth doing in our own way: captains banning maps, Stopwatch as the default,
+giving a returning player their team back, one clear status at a time. A trusted
+Elo needs a server no player controls, so not for rooms hosted by a player.
+
+## 2026-12-16 (later): Rooms without a server: a player's browser hosts
+
+**New direction (decided by the project owner): free, browser only.** Someone
+opens a room, sends a link, and friends play a short 1v1 to 6v6. No rented
+server. Renting one (entry below) is parked; only joining the public ET: Legacy
+servers needs it.
+
+**A prototype works.** The dedicated server and qagame compile to WebAssembly
+(`-DETL_EM_SERVER=ON`, 2.8 MB together) and run in a Web Worker of the host's
+tab. Packets go over WebRTC data channels, unordered and without resending,
+like UDP. Tried on one Mac with two clients side by side (Chromium):
+
+- Oasis with public rules: both spawned on opposite teams, match running.
+- Radar with ET: Legacy's `legacy3` competition rules: warmup, "Press F3".
+- The server used 5-7% of one core, at most 2 ms per pass. The guest received
+  about 1 KB/s and sent 2.6 KB/s while standing still.
+
+**How it fits together.** `web/public/rooms/packets.js` takes over Emscripten's
+UDP socket and gives every player a made-up address. `rooms/server-worker.js`
+runs the server; the game packs stay on disk there (WORKERFS). The engine's
+network code is unchanged.
+
+**Found on the way.**
+- qagame's `vmMain` takes 8 arguments, cgame's and ui's 13.
+- XP save and skill rating need SQLite: off in this build.
+- The competition configs set `sv_pure 1`, which needs the cgame inside a pack.
+  The test used a copy with `sv_pure 0`; the build should pack it instead.
+- Two tabs of one browser share an etkey ("Duplicate etkey").
+
+**Not tried:** the internet, other browsers, more than two players, the host's
+tab in the background, the host leaving.
+
+**Still needed, all with free options.**
+- Exchanging connection details through the room link: Trystero (MIT) uses
+  public Nostr relays, no account. Cloudflare Workers' free plan is the fallback.
+- A relay for players whose networks refuse direct connections, often put at
+  10-25%: Cloudflare Realtime TURN, 1,000 GB a month free. Whether it asks for a
+  card is unknown.
+
+**Limits.** The room ends when the host leaves; the host has no lag; a host
+could cheat; players can see each other's IP address. ETPro is closed source
+and can't be ported: the ET: Legacy rules stand in. The free release has six
+maps (Battery, Fuel Dump, Gold Rush, Oasis, Radar, Rail Gun). ET: Legacy has
+scripts for Supply, Adlernest, Frostbite, Braundorf B4 and more, but those maps
+need permission or a host that allows page downloads.
+
+## 2026-12-16: Which server to rent
+
+Checked on the providers' own pages, for the first public server:
+
+- **Oracle Always Free: start here.** 2 ARM cores, 12 GB and 10 TB out a month
+  for nothing. The catches: one account per person; no prepaid, virtual or
+  PIN debit cards; no support or SLA; "out of host capacity" can last days;
+  accounts idle for 30 days may be suspended. Idle servers are reclaimed only
+  if processor, network *and* memory all stay under 20%, so 2 GB of memory is
+  a better choice than 12.
+- **OVHcloud VPS-1: the paid fallback.** From EUR 3.81 + VAT a month, 2 cores,
+  4 GB, unlimited traffic in Europe. That price seems to need a 12-month term;
+  comparison sites give about EUR 4.49 month to month.
+- Hetzner's cheap plans (CX23, CAX11) are sold out. IONOS VPS S+ is $6.
+
+**Later the same day: IONOS instead.** Oracle refused the sign-up without
+giving a reason. Checked in the UK order forms:
+
+- **IONOS VPS S+: the new first choice.** GBP 5 + VAT a month plus GBP 10 once,
+  1 core, 2 GB, unlimited traffic, monthly term, UK / EU / US locations. Its
+  firewall already allows ports 22, 80 and 443. The form preselects AlmaLinux;
+  our installer needs Ubuntu or Debian.
+- OVHcloud VPS-1 is only in stock in Madrid (GBP 4 + VAT without a term), a
+  detour for players and servers in the UK and Germany.
+
+Moving later is cheap: run the installer on the new server and change
+`ETJS_RELAY_URL`. Nothing on the server needs to be kept.
+
 ## 2026-12-15 (later): More servers joinable, fewer dead ends
 
 **What the live list looks like:** 98 of about 340 servers are marked
