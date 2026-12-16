@@ -6,6 +6,72 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-16 (late night): Rooms made fast, votes fixed
+
+**The focus is now rooms between friends** (1v1 to 6v6, opened by link): quick
+to start, smooth to play. Public servers are parked in `docs/BACKLOG.md` and no
+longer shown on the website; the code stays.
+
+Measured on an Apple M1, Chromium 60 Hz, host and guest on the same computer,
+1v1 on Radar and Oasis:
+
+| | Before | Now |
+| --- | --- | --- |
+| Create room to in the game (files cached) | ~13 s | ~3 s |
+| Map load | 3.1 s | 1.7 s |
+| Drawing | ~157 times a second, off the display's timing | 60, in step (gap p99 17.7 ms) |
+| Work per painted frame | | 1.5-2.6 ms, p99 3.3 ms |
+| Server's longest pause when a round restarts | 560 ms | 80 ms |
+
+In a 15 s fight: no late frame, 40 updates/s from the host (2 KB/s of game data
+for a guest) and 125 commands/s back (3.5 KB/s), server 3.4-4.5% of a core.
+
+**What made it slow, in order of effect:**
+
+- *Drawing from a timer.* `r_swapInterval 0` makes Emscripten run the main loop
+  from `setTimeout` after any `vid_restart`. The game drew 157 frames a second
+  for a 60 Hz display, at the wrong moments. The browser build now always uses
+  interval 1; input and network still run at 125 a second between frames.
+- *The server reading packs in tiny pieces.* Through WORKERFS every small read is
+  a `FileReaderSync` call: 7 s to scan the packs, twice. `server-worker.js` now
+  reads 1 MB pieces and keeps them.
+- *Looking for files that don't exist.* A map load asks for thousands of files in
+  folders before the packs. Emscripten's `stat()` builds and throws an error
+  object each time: half of the map load. `Sys_EmscriptenMayExist` looks in the
+  file tree first.
+- *Two renderer starts for a new player.* The graphics preset was applied after
+  the renderer had started. Now before it (`common.c`), with our own choices on
+  top in `etjs_defaults.cfg`.
+- *Shaders compiled during play.* All 24 are now compiled at the start.
+- *Sound from the page's thread.* SDL uses a ScriptProcessor. `sound.js` puts an
+  AudioWorklet in its place: 512-sample blocks, checked for gaps during a fight
+  (none in 574 samples of the output).
+- *Saving settings during a fight.* Only when the mouse is free, on leaving, and
+  when the tab is hidden.
+- The picture size follows the graphics card (`graphics.js`), and players can
+  choose. Software rendering gets a warning with the fix.
+
+**Every vote crashed the server's frame.** `callvote` is the one command in
+the game stored as a function of another type (it returns a value, the table
+says it doesn't). C on normal processors doesn't mind; WebAssembly traps. The
+player only saw "Flood protection: command callvote ignored", because the
+worker went on after the error and the same command came again. Fixed with a
+wrapper. `-Wcast-function-type` finds these: there is no other in the game code.
+
+Checked with two players: coin toss, swap sides, map vote (the room panel and a
+reload follow it), surrender in a running round, pause and resume, host's swap,
+start over and next map, host reload with the guest rejoining, settings kept
+after a reload, and the GitHub Pages copy with its security policy.
+
+**Choices about the rules.** `etjs1` to `etjs6` come from ET: Legacy's
+competition configs. Removed: `sv_cvar cg_autoaction` (it made joining players
+change a setting and restart) and server log files. Oasis gets the settings of
+`sw_oasis_b3`, the version those configs know.
+
+**Not measured yet:** real internet lines, more than two players, Firefox and
+Safari, weak computers. The "5 Mbit/s of upload" for hosts is an estimate: 11
+guests x 40 updates x ~700 bytes is about 2.5 Mbit/s.
+
 ## 2026-12-16 (night): Rooms, first version
 
 The prototype below is now a feature: `/room/` creates a room (1v1 to 6v6, six
