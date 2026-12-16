@@ -6,6 +6,52 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-16 (night): First test on two laptops: lag, and leaving
+
+The host's game was fine. The other laptop showed "28 ping" at home and stuttered,
+and after disconnecting the host's tab nearly froze.
+
+**Other players stuttered.** The stock client goes back 2 ms after a late update
+and ahead 1 ms after one in time, so it settles where about one update in three
+is late, and other players stand still until the next. That is fine on a cable,
+not on Wi-Fi. The browser client now keeps as much time in hand as 98% of the last
+4 s of updates needed (at most 50 ms; `cl_smoothTime 0` is the old way). Guest on
+a Pages copy, Apple M1, Chromium 60 Hz, with made-up Wi-Fi (3-11 ms, stalls of
+20-60 ms about once a second, 0.5% lost):
+
+| | Pictures in which others stand still | Time in hand |
+| --- | --- | --- |
+| Before | 5.2-7.1% | |
+| Now | 1.4% | 11 ms |
+| Now, clean line | 0% | 5-8 ms |
+
+This is a simulation: whether it was the whole cause on that laptop, only a match
+report from it can say.
+
+Also changed:
+
+- *Updates leave evenly.* The server ran from a 4 ms timer: 24 or 28 ms between
+  updates. It now waits for exactly the next frame, and wakes for each packet.
+- *A trap there:* `Com_ModifyMsec` counts at least 1 ms per frame. With several
+  wake-ups in one millisecond the server's clock ran 2% fast (40.7 updates/s) and
+  every client kept chasing it, 30 ms behind. The match report showed it.
+- *Commands of even length.* Input frames ran 8 ms after the last frame whatever
+  the screen did: 8, 8 and 1 ms. Now they divide the time between two pictures.
+- *Ping* was counted in whole server frames, up to 25 ms too much.
+
+**The frozen tab.** `quit` shut the engine down but left the page with a dead
+canvas: 1 picture a second, with the match server and sound still running.
+Leaving now loads the page again, the one way that surely frees everything
+(tab from 750 to 255 MB, under 1% CPU). A host with friends still in the match is
+asked first; meanwhile their own game doesn't draw.
+*Trap:* `emscripten_pause_main_loop` ends the program, because nothing else keeps
+the runtime alive. A flag does the job.
+
+**Match reports.** Every player's numbers, every 5 s, sent to the host over the
+room's own channel and saved as one file; see `docs/HOSTING.md`. No server, no
+addresses, no chat. The host accepts only small plain values and at most 6000
+entries per player.
+
 ## 2026-12-16 (late night): Who can get into a room
 
 Went through the room code as a stranger without the link. Getting in wasn't
