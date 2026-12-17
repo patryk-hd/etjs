@@ -6,6 +6,105 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-16 (late night, 2): The host as referee, a check of everything private, a logo
+
+**Referee.** ET: Legacy has referees, so the host only had to become one. The room's
+server starts with `g_hostAddress 10.1.1.1`, the made-up address that the host's own
+page gives its packets, and whoever has it gets the highest level (`RL_RCON`). The
+server writes every player's address itself, so a guest can't claim it.
+
+- *A trap there:* `CompareIPNoPort` compares only as many characters as the shorter
+  address has. To it, 10.1.1.1 and 10.1.1.12 are the same, and the ninth guest would
+  have been a referee too. The check is exact now.
+- The competition rules let players vote for a referee. Rooms switch that off.
+- The panel gets its list from the server (`Sys_EmscriptenServerPlayers`), not from
+  names guests claim. What the game refuses ("not while warming up") is shown.
+- Removing a player also closes their connection and refuses their tab from then on.
+  A new tab is a new guest, so there is *Lock the room*.
+
+Checked with a host and three guests: every button, guests trying `/ref`,
+`callvote referee`, `callvote kick` on the host and `setu ip 10.1.1.1`; a locked room
+against a new and a known guest; still referee after a map restart.
+
+**What was private?** Searched all files, all commits and messages, and the builds:
+no addresses, folders or computer names in the repository. Local builds had the
+folders of this computer in error messages (never published: GitHub builds its own);
+`-ffile-prefix-map` removes them everywhere.
+
+**Support.** Ko-fi is linked from the website, the README and GitHub's Sponsor button. They are
+plain links: Ko-fi's own widget would load its script for every visitor.
+
+**New address.** The project moved to https://github.com/phjoker/etjs and
+https://phjoker.github.io/etjs/. The old website address no longer works, and browsers
+download the game files again, because they keep them per address. The author details
+of all earlier commits were replaced, so commit ids from before this date no longer exist.
+
+**Tightened:**
+
+- Guests no longer accept files from a host (`cl_allowDownload 0` in rooms).
+- Limits: size and number of waiting packets, connection attempts of everybody
+  together, entries in a match report, and name changes are told at most 20 times a
+  second.
+- Pages send no referrer.
+- The GitHub workflows use fixed commits of every action and a fixed emsdk, the tests
+  run before the website is published, and the parked server image is only built by
+  hand.
+
+**Still true, by design:** players of a room see each other's internet address (that
+is what a direct connection is), and whoever has the link is trusted until the room
+is locked.
+
+**Logo.** Own artwork: the compass of the game's screen, Allied olive and Axis red
+with star and cross, "ET" as a steel stencil. `logo.svg` is for large sizes,
+`favicon.svg` the same without details for small ones.
+
+## 2026-12-16 (late night): Faster on slow computers, fresher aim
+
+Asked for: ten times faster. On a computer that already shows every picture its
+screen can (60 of 60, 2.4 ms of work each) nothing is left to multiply; the gains
+are for slower computers and in how fresh the input is. Host alone on Radar,
+Apple M1, Chrome headless 1280x713, 60 Hz, the processor slowed down by DevTools:
+
+| | Published | Now |
+| --- | --- | --- |
+| Work per picture, full speed | 2.4 ms | 2.2 ms |
+| 6 times slower | 5.4 ms | 3.9 ms |
+| 10 times slower | 9.5 ms | 7.4 ms |
+| 6 times slower, 4 players fighting | 9.6 ms | 7.5 ms |
+| Commands per second, 6 and 10 times slower | 60 | 120 |
+
+- *`R_inPVS` took a fifth of the busy time:* cgame asks for hundreds of fixed
+  points every picture, and each walked the BSP tree. A small cache remembers
+  their leaves.
+- *The input frame between two pictures got lost on slow computers:* it was timed
+  from the end of the last frame, not its start.
+- *Mouse:* browsers hold `mousemove` back until the next picture.
+  `pointerrawupdate` comes at once, so the commands in between now aim where the
+  mouse is. `mousemove` corrects the sum, and does it all in browsers without raw
+  events (Firefox 141 reports 0 movement in them).
+- *One pixel of mouse movement is one count,* as in the desktop game. It used to
+  be multiplied by picture width / window width: about 1.25 in full screen on a Retina MacBook, and
+  different for each picture setting and window size. Aiming there is about a fifth slower now.
+- *Vector instructions* (`-msimd128`): a sixth less work in a fight. Needs
+  Safari 16.4 or any other browser since 2021.
+- *Automatic picture size* (`pace.js`): when pictures are late but the processor
+  isn't busy, it draws fewer pixels, down to half the width, and tries more again
+  later. If that doesn't help, it goes back. "Sharpest" turns it off.
+  With drawing done by the processor (SwiftShader), a third of the width gives 36
+  instead of 27 fps, so there it rightly stays sharp.
+
+Checked on a copy of the website with six players in six Chrome windows (3v3): real
+mouse and key events, map vote to Oasis, one leaving, one reloading, host leaving.
+Also a guest in Firefox 141: 60 fps. Firefox doesn't capture the mouse in a hidden
+window, so that step was stood in for. Safari wasn't tested.
+
+A trap in measuring: the `?debug` log on the page causes stutters of its own
+(30 ms per line with a slowed processor). Measure without it.
+
+**Phones, parked.** `stage.js` (always horizontal) and `touch.js` (stick, aim,
+buttons, menus by tapping) work in Chrome's phone emulation and switch on only
+where the main pointer is a finger. No real phone has run them.
+
 ## 2026-12-16 (night): First test on two laptops: lag, and leaving
 
 The host's game was fine. The other laptop showed "28 ping" at home and stuttered,
@@ -386,7 +485,7 @@ starts a game by itself.
 
 **Deploy:** `deploy/install.sh` (Docker, Caddy with automatic https,
 `<ip>.sslip.io` if there is no domain), `docs/HOSTING.md`, and workflows that
-build the client in CI and publish `ghcr.io/patryk-hd/etjs` for x86 and ARM.
+build the client in CI and publish `ghcr.io/phjoker/etjs` for x86 and ARM.
 
 **Fixed:** `build-legacy-version.sh` fetched the release tag from the
 submodule's origin. In a fresh clone that is our fork, which has no tags; it
@@ -453,7 +552,7 @@ committed.)
 
 **Browser-only setup is possible.** A page on any site can read
 `mirror.etlegacy.com/vanilla-files/et260b.x86_full.zip`
-(`Access-Control-Allow-Origin: *`; tested from patryk-hd.github.io).
+(`Access-Control-Allow-Origin: *`; tested from phjoker.github.io).
 Splash Damage's CDN blocks pages. Browsers have
 `DecompressionStream('deflate-raw')`/`('gzip')`. So the browser can do
 what game-data.mjs does and keep the packs in its own storage, with etjs
@@ -535,12 +634,12 @@ Changes:
 
 ## 2026-12-11: On GitHub, with a website
 
-- Repo: **https://github.com/patryk-hd/etjs** (public, user's choice of
+- Repo: **https://github.com/phjoker/etjs** (public, user's choice of
   account and visibility).
 - Engine changes are committed on branch `etjs/wasm` of the fork
-  **patryk-hd/etlegacy** (one commit on top of v2.86.2). The submodule
+  **phjoker/etlegacy** (one commit on top of v2.86.2). The submodule
   follows that branch (`.gitmodules`).
-- Website: **https://patryk-hd.github.io/etjs/**, the home page as a
+- Website: **https://phjoker.github.io/etjs/**, the home page as a
   static copy:
   - `scripts/pages-site.mjs` makes paths relative (Pages serves under
     `/etjs/`) and points "Deploy" to the README quick start.
