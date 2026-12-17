@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="https://phjoker.github.io/etjs/"><img src="docs/banner.jpg" width="820" alt="etjs: Enemy Territory in your browser, 1v1 to 6v6 with friends"></a>
+  <a href="https://patryk-hd.github.io/etjs/"><img src="docs/banner.jpg" width="820" alt="etjs: Enemy Territory in your browser, 1v1 to 6v6 with friends"></a>
 </h1>
 
 <p align="center">
@@ -8,14 +8,10 @@
 </p>
 
 <p align="center">
-  <a href="https://phjoker.github.io/etjs/room/">Create a room</a> ·
-  <a href="https://phjoker.github.io/etjs/">Website</a> ·
+  <a href="https://patryk-hd.github.io/etjs/room/">Create a room</a> ·
+  <a href="https://patryk-hd.github.io/etjs/">Website</a> ·
   <a href="docs/HOSTING.md">Hosting and lag</a> ·
   <a href="docs/DEVLOG.md">Dev log</a>
-</p>
-
-<p align="center">
-  <a href="https://ko-fi.com/phjoker"><img alt="Buy me a coffee on Ko-fi" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-Ko--fi-d0a54a?style=for-the-badge&logo=kofi&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -29,11 +25,11 @@
 etjs runs the ET: Legacy engine in the browser, both the game and its server. A match runs in the browser of the player who creates the room, and friends connect straight to it.
 
 > [!IMPORTANT]
-> **Rooms are new and need testers.** So far they have been played at home, not yet across the internet or with full teams. Tell us how it goes in the [issues](https://github.com/phjoker/etjs/issues).
+> **Rooms are new and need testers.** So far they have been played at home, not yet across the internet or with full teams. Tell us how it goes in the [issues](https://github.com/patryk-hd/etjs/issues).
 
 ## Play
 
-1. **Create a room** on the [website](https://phjoker.github.io/etjs/room/): choose 1v1 to 6v6 and a map.
+1. **Create a room** on the [website](https://patryk-hd.github.io/etjs/room/): choose 1v1 to 6v6 and a map.
 2. **Send the link** to your friends (the Invite button copies it). They open it and pick a name.
 3. **Press L** to pick a team and class, then **F3** when you are ready. The match starts when everyone is.
 
@@ -95,7 +91,7 @@ How it gets there is in the [dev log](docs/DEVLOG.md).
                      encrypted connection details only
 ```
 
-- **Engine**: [ET: Legacy](https://github.com/etlegacy/etlegacy) 2.86.2 as a git submodule (`engine/etlegacy`, branch [`etjs/wasm`](https://github.com/phjoker/etlegacy/tree/etjs/wasm) of our fork) with a small Emscripten port. It draws with WebGL 2 and plays sound from its own audio thread.
+- **Engine**: [ET: Legacy](https://github.com/etlegacy/etlegacy) 2.86.2 as a git submodule (`engine/etlegacy`, branch [`etjs/wasm`](https://github.com/patryk-hd/etlegacy/tree/etjs/wasm) of our fork) with a small Emscripten port. It draws with WebGL 2 and plays sound from its own audio thread.
 - **The match** is ET: Legacy's dedicated server, compiled to WebAssembly. It runs in a worker of the host's tab, so drawing and the match don't hold each other up.
 - **The link** holds the room's code after `#`, so no web server sees it. The code encrypts the connection details (AES-GCM) that both sides exchange through a few free public relays ([config.js](web/public/config.js)).
 - **The game** then goes straight between the players over WebRTC, unordered and without resending, like UDP. Some networks refuse such connections. A TURN server can be added in `config.js`; none is set.
@@ -122,7 +118,7 @@ etjs does not include Enemy Territory's game data.
 The **[step-by-step guide](docs/GETTING-STARTED.md)** has everything. The short version needs the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html) (tested with 7.0.5), CMake, Ninja and Node.js 20+.
 
 ```bash
-git clone --recurse-submodules https://github.com/phjoker/etjs.git && cd etjs
+git clone --recurse-submodules https://github.com/patryk-hd/etjs.git && cd etjs
 ```
 
 ```bash
@@ -142,10 +138,6 @@ Open http://127.0.0.1:8080/room/.
 ## Contributing
 
 Issues and pull requests are welcome. Engine changes are kept small and upstream-friendly, so they can go back to ET: Legacy. Gameplay changes and cheat tooling are out of scope.
-
-## Support
-
-etjs is free, with no ads and no tracking. If you enjoy it, you can [buy me a coffee on Ko-fi](https://ko-fi.com/phjoker). Testing with friends and reporting what went wrong helps just as much.
 
 ## License
 

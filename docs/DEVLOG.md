@@ -31,13 +31,8 @@ no addresses, folders or computer names in the repository. Local builds had the
 folders of this computer in error messages (never published: GitHub builds its own);
 `-ffile-prefix-map` removes them everywhere.
 
-**Support.** Ko-fi is linked from the website, the README and GitHub's Sponsor button. They are
-plain links: Ko-fi's own widget would load its script for every visitor.
-
-**New address.** The project moved to https://github.com/phjoker/etjs and
-https://phjoker.github.io/etjs/. The old website address no longer works, and browsers
-download the game files again, because they keep them per address. The author details
-of all earlier commits were replaced, so commit ids from before this date no longer exist.
+**History.** The author details of all earlier commits were replaced, so commit ids from
+before this date no longer exist.
 
 **Tightened:**
 
@@ -485,7 +480,7 @@ starts a game by itself.
 
 **Deploy:** `deploy/install.sh` (Docker, Caddy with automatic https,
 `<ip>.sslip.io` if there is no domain), `docs/HOSTING.md`, and workflows that
-build the client in CI and publish `ghcr.io/phjoker/etjs` for x86 and ARM.
+build the client in CI and publish `ghcr.io/patryk-hd/etjs` for x86 and ARM.
 
 **Fixed:** `build-legacy-version.sh` fetched the release tag from the
 submodule's origin. In a fresh clone that is our fork, which has no tags; it
@@ -552,7 +547,7 @@ committed.)
 
 **Browser-only setup is possible.** A page on any site can read
 `mirror.etlegacy.com/vanilla-files/et260b.x86_full.zip`
-(`Access-Control-Allow-Origin: *`; tested from phjoker.github.io).
+(`Access-Control-Allow-Origin: *`; tested from patryk-hd.github.io).
 Splash Damage's CDN blocks pages. Browsers have
 `DecompressionStream('deflate-raw')`/`('gzip')`. So the browser can do
 what game-data.mjs does and keep the packs in its own storage, with etjs
@@ -634,12 +629,12 @@ Changes:
 
 ## 2026-12-11: On GitHub, with a website
 
-- Repo: **https://github.com/phjoker/etjs** (public, user's choice of
+- Repo: **https://github.com/patryk-hd/etjs** (public, user's choice of
   account and visibility).
 - Engine changes are committed on branch `etjs/wasm` of the fork
-  **phjoker/etlegacy** (one commit on top of v2.86.2). The submodule
+  **patryk-hd/etlegacy** (one commit on top of v2.86.2). The submodule
   follows that branch (`.gitmodules`).
-- Website: **https://phjoker.github.io/etjs/**, the home page as a
+- Website: **https://patryk-hd.github.io/etjs/**, the home page as a
   static copy:
   - `scripts/pages-site.mjs` makes paths relative (Pages serves under
     `/etjs/`) and points "Deploy" to the README quick start.
