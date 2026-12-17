@@ -34,6 +34,9 @@ folders of this computer in error messages (never published: GitHub builds its o
 **History.** The author details of all earlier commits were replaced, so commit ids from
 before this date no longer exist.
 
+**Support.** Ko-fi is linked from the website, the README and GitHub's Sponsor button. They are
+plain links: Ko-fi's own widget would load its script for every visitor.
+
 **Tightened:**
 
 - Guests no longer accept files from a host (`cl_allowDownload 0` in rooms).
