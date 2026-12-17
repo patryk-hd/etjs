@@ -6,6 +6,20 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-16 (late night, 3): No more mix of old and new files after an update
+
+After the new logo went live, a browser that knew the site still showed the old one,
+with the old styles on the new page. GitHub Pages lets browsers reuse files for ten
+minutes, and they had the same names. With game code, such a mix could break a match.
+
+`pages-site.mjs` now adds a version to every address of a file (`site.css?v=…`), in
+pages, styles, imports, workers and the engine's files. The engine has its own version,
+so a change to the website doesn't download it again. Checked with a browser that had
+the previous version saved.
+
+The menu ran off the edge in windows narrower than about 1150 pixels. It has three
+groups now (logo, links, buttons) and drops what doesn't fit.
+
 ## 2026-12-16 (late night, 2): The host as referee, a check of everything private, a logo
 
 **Referee.** ET: Legacy has referees, so the host only had to become one. The room's
