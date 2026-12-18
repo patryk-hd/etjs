@@ -6,6 +6,22 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-18 (3): Turning an iPhone no longer flips the game
+
+The game runs on a real iPhone, the first phone that tried it. But the player had to
+switch on the rotation lock: after turning the phone, the game was on its side.
+
+Held upright, the page turns the game by a quarter. Whether it has to was decided by
+comparing the window's width and height when the browser said "resized". iPhones can
+report the old numbers at that moment
+([WebKit bug 170595](https://bugs.webkit.org/show_bug.cgi?id=170595)), so the game
+stayed turned in a window that was horizontal already. Now `stage.js` asks for the
+orientation itself, and looks at the sizes for two more seconds, until the new ones
+have arrived.
+
+**Checked** in Chrome as an emulated iPhone, with sizes that arrive 0.7 s late: the old
+version stays on its side, the new one is right at once, in both directions.
+
 ## 2026-12-18 (2): Esc opens a menu, and Firefox stops flickering
 
 First test between two laptops on one Wi-Fi, Chrome hosting and Firefox as the guest:
