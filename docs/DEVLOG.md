@@ -6,6 +6,45 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-18: A new look for the website, and the sound of the game's menu
+
+**Look.** The home page follows a new design concept: the game's menu in front of a
+battlefield, then field orders, classes, maps, hosting, match controls and fair play as
+one charcoal page with amber for what can be clicked. The room page, the icons, the
+share picture and the README banner match it. `site.css` has what all pages share,
+`home.css` the home page, `play.css` the rooms.
+
+Where the concept and the project disagreed:
+
+- It told players to build the game themselves. Rooms work straight from the website,
+  so "Create a room" comes first, and building it is a link at the end.
+- Its server list was made up. The six maps and their missions stand there instead.
+- It left out hosting advice, match controls, the sound switch and the support link.
+  They are back, under the old addresses (`#hosting`, `#controls`, `#fair-play`).
+- The squad picture showed a black patch: a blend mode only mixes with what is in the
+  same stacking context, and the section had its own. `main` is the context now.
+- The arrows of outside links were missing characters in many fonts. They are drawn.
+
+The three pictures are AI-generated illustrations, not scenes from the game (NOTICE).
+Two were made smaller: the home page loads about 0.6 MB of pictures instead of 1.2,
+and those further down only when they come near.
+
+**Sound.** The theme of the game's menu belongs to id Software, so the site can't have
+it. But whoever has played already keeps `pak0.pk3` in the browser. With the sound
+switched on, the page reads `sound/music/menu_server.wav` (53.6 s, loops) out of that
+copy; `pack.js` takes one file out of the zip without loading the rest. Everyone else
+hears a short piece of our own, made in the browser. Nothing is ever downloaded for
+it. The room page plays it too until the match starts, but not on phones, which need
+the memory for the game.
+
+Switching the sound off and on again within 0.9 s used to leave it silent: the delayed
+"off" still came. Fixed.
+
+**Checked** in Chrome on the website copy with its security rules: widths from 320 to
+1440 pixels, use by keyboard, every link, both kinds of music, and a 2v2 with a map
+vote: 60 frames a second, none late. A guest who reloads is back in the match after
+about 4 s.
+
 ## 2026-12-16 (late night, 3): No more mix of old and new files after an update
 
 After the new logo went live, a browser that knew the site still showed the old one,
