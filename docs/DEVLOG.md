@@ -6,6 +6,40 @@ twice. Measurements include the machine and browser they were taken on.
 
 ---
 
+## 2026-12-18 (2): Esc opens a menu, and Firefox stops flickering
+
+First test between two laptops on one Wi-Fi, Chrome hosting and Firefox as the guest:
+hardly any lag. But after Esc, "Click to resume" flickered in Firefox.
+
+**Why.** Our cover came up over the game, so the mouse had "left" the canvas. SDL
+reported that as a lost focus, and the engine let go of the mouse. The page took the
+cover away, the mouse was "back" on the canvas, the engine wanted it again, and the
+cover returned. In a test Chrome ended the loop after one round, because there the
+engine got the mouse back. The engine no longer hears `mouseleave`; whether the window has the
+focus is what counts on a web page.
+
+**The menu.** Instead of the bare cover, Esc shows: back to the game, copy the invite
+link, players and room, the game's own menu. Some browsers show the cursor only once
+the mouse moves, and a page can't change that, so the first button has the focus: Enter
+goes back, the arrow keys and Tab reach the rest.
+
+Found on the way:
+
+- Firefox gives no page the mouse while one of its questions is open. Ours was "store
+  data permanently?", asked for the game files. We don't ask in Firefox any more. The
+  files stay, but Firefox may clear them if the disk fills up.
+- After three refusals the page gave up on capturing the mouse until a reload. Now it
+  keeps trying for 2.5 s per click (browsers refuse for a moment after Esc), says what
+  to do, and recovers when a later click works.
+- The engine heard the keys typed on the page's buttons and lists. Not any more. It
+  still hears the release of a key that was pressed in the game, so nobody walks on.
+
+**The name.** The corner of every page said ET (the icon) and then ETJS. `wordmark.svg`
+puts JS, in the icon's letters, right behind the icon.
+
+**Checked** with a script in Firefox 141 and Chrome: one menu and no flicker, every
+button, Enter, walking afterwards, a new window size (Chrome), and a 2v2 with a map vote.
+
 ## 2026-12-18: A new look for the website, and the sound of the game's menu
 
 **Look.** The home page follows a new design concept: the game's menu in front of a
